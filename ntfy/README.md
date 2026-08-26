@@ -72,26 +72,32 @@ Install the **ntfy app** (iOS App Store / Google Play / F-Droid). The phone must
 
 1. In the ntfy app → "Subscribe to topic".
 2. Set the **server** to the self-hosted URL — `http://ntfy-gke.<tailnet>.ts.net` — **not** the default `ntfy.sh` (the default public server won't see our self-hosted topics).
-3. Topic: `heimdall-alerts`.
+3. Topic: subscribe to **all three** — `heimdall-watched`, `heimdall-workload`, `heimdall-info`. Alerts route by *function*, not severity, so a single topic sees only part of the picture. Subscribing to one and assuming it carries everything is how an empty topic gets mistaken for a broken alert pipeline.
 
-Critical alerts are published at ntfy priority `urgent`/max; warnings arrive as quiet pushes. Priority 5 is the strongest signal ntfy can send, but **piercing Do Not Disturb is an Android-side grant, not something priority alone achieves** — verified during homelab testing (a backgrounded phone in DND received the push silently). To let criticals interrupt DND, grant the ntfy app's max-priority channel the override: long-press an ntfy notification → Settings → the "Max priority (5)" channel → enable "Override Do Not Disturb" (or Settings → Notifications → Do Not Disturb → Apps → add ntfy). Only the max channel needs it, so warnings stay quiet. This DND override is **Android-specific** — iOS apps can't bypass Focus/Do Not Disturb except via Apple's *Critical Alerts* entitlement (a special provisioning profile, not configured here), so the long-press/channel steps above are Android-only. (How priority is set, and the auth model, are covered in [Alert formatting & auth](#alert-formatting--auth).)
+Each topic is pinned to a fixed priority, so the tier is chosen by AlertManager routing rather than re-derived per alert: `heimdall-watched` → 4 (heads-up popup), `heimdall-workload` → 3 (sound), `heimdall-info` → 2 (drawer only). Set per-topic overrides in the app if you want a tier louder or quieter — that per-topic control is the whole reason the topics are split.
+
+**Nothing is published at priority 5 today**, deliberately: 5 is reserved until these alerts have earned enough trust to wake someone at 3am. Since piercing Do Not Disturb requires priority 5 *and* an Android-side grant, that means **no alert currently pierces DND** — expected, not a misconfiguration.
+
+If a tier is later promoted to 5, the DND override is a separate, Android-only step: **piercing Do Not Disturb is an Android-side grant, not something priority alone achieves** — verified during homelab testing (a backgrounded phone in DND received the push silently). Grant the ntfy app's max-priority channel the override: long-press an ntfy notification → Settings → the "Max priority (5)" channel → enable "Override Do Not Disturb" (or Settings → Notifications → Do Not Disturb → Apps → add ntfy). Only the max channel needs it, so lower tiers stay quiet. iOS apps can't bypass Focus/Do Not Disturb at all except via Apple's *Critical Alerts* entitlement (a special provisioning profile, not configured here). (How priority is set, and the auth model, are covered in [Alert formatting & auth](#alert-formatting--auth).)
 
 ### Android tuning (learned during homelab testing)
 
 Android's notification controls have fanned out into per-channel sub-types, easy to lose in Settings. The reliable way in: **long-press a received ntfy notification → its gear/Settings**, rather than hunting blind through system Settings. Worth setting:
 
-- **Grant the max-priority channel "Override Do Not Disturb"** (above) — criticals pierce DND, warnings stay quiet. Verified: under DND, the urgent push sounded and the default one stayed silent.
+- **Set per-topic priority overrides** — the reason the topics are split at all. The server pins each tier (4/3/2), and the app lets you raise or lower any of them on the phone without touching the cluster. The max-priority "Override Do Not Disturb" grant described above only matters once something is actually published at 5, which nothing is today.
 - **Disable notification "bundling"/grouping** for ntfy so alerts show individually rather than collapsed into a group.
 - **Allow the app to run in the background** (exempt from battery optimization). Self-hosted ntfy has no Firebase/FCM path, so instant delivery relies on the app holding a persistent connection to the server; if Android sleeps the app, pushes are delayed until it next wakes.
 - **Prefer WebSockets** for the subscription connection (the app suggests this) — the more efficient transport for that persistent connection. It passes through the Tailscale operator proxy fine (the WS upgrade is just HTTP over the forwarded TCP) and needs no server-side change; ntfy supports it natively.
 
 ## Alert formatting & auth
 
-AlertManager can't set ntfy's `Priority` header (its webhook sends a fixed JSON body, no custom headers), so formatting and priority happen **server-side** via a named ntfy template. The `ntfy-templates` ConfigMap (`heimdall-template.yaml`) ships `heimdall.yml`, mounted at ntfy's default `--template-dir` (`/etc/ntfy/templates`); AlertManager posts to `…/heimdall-alerts?template=heimdall` and ntfy renders:
+AlertManager can't set ntfy's `Priority` header (its webhook sends a fixed JSON body, no custom headers), so formatting and priority happen **server-side** via a named ntfy template. The `ntfy-templates` ConfigMap (`heimdall-template.yaml`) is mounted at ntfy's default `--template-dir` (`/etc/ntfy/templates`) and ships one template per tier — `heimdall-watched.yml`, `heimdall-workload.yml`, `heimdall-info.yml`. AlertManager posts to `…/<topic>?template=<topic>`, so the topic and its template share a name and move together. ntfy renders:
 
 - **title** ← `alertname [status]`
-- **message** ← one line per alert (`- <summary>`)
-- **priority** ← `severity`: `critical` → 5 (urgent / DND-pierce), `warning` → 3, otherwise 2
+- **message** ← one line per alert, preferring `annotations.description` and falling back to `annotations.summary`
+- **priority** ← a constant baked into each template (`heimdall-watched` → 4, `heimdall-workload` → 3, `heimdall-info` → 2), *not* derived from `severity`. The tier is already decided by AlertManager routing; deriving it again here would be a second source of truth that can disagree with the first.
+
+`heimdall.yml` is also still shipped, mapping `severity` to a priority the old way. It exists only so an environment still running the pre-tier AlertManager config renders rather than failing to publish; the two environments do not re-hydrate in lockstep. Remove it, and the matching `heimdall-alerts` topic, once nothing publishes to them.
 
 The template ships as a plain manifest (not inside the composition) so its `{{ … }}` reach the cluster verbatim — the composition's body is itself go-templated, which would otherwise eat the braces.
 
@@ -105,6 +111,14 @@ auth-access:
 — lets anonymous clients publish and subscribe to the whole `heimdall-*` topic namespace (verified against ntfy v2.23.0: the `everyone` identifier and `rw` code work; an anonymous publish to a `heimdall-` topic returns 200, any other topic 403). AlertManager and the phone both connect anonymously. The **tailnet remains the network perimeter** — only tailnet members reach port 80 (per the `tag:ntfy` ACL grant), so anonymous-but-tailnet-gated is the intended model; every topic outside the prefix stays denied.
 
 The grant is a **wildcard rather than a single topic** because alerts route by function across `heimdall-info`, `heimdall-workload` and `heimdall-watched`. Naming each one individually meant that adding a tier silently produced a topic the phone could not subscribe to — which presents as "ntfy asks for a username and password" rather than as a missing grant.
+
+> **`server.yml` is read at startup, so changing the ACL requires restarting ntfy.** Crossplane updates the `ntfy-server-config` ConfigMap in place, and the Deployment carries no checksum annotation over it, so nothing rolls the pod — the file on disk changes while the running server keeps enforcing the ACL it booted with. Until a config-checksum annotation is added to the pod template (worth doing; it needs `crossplane render` to verify the go-templating, which was not available when this was written), finish any ACL change with:
+>
+> ```bash
+> kubectl --context <ctx> rollout restart deployment/ntfy -n ntfy
+> ```
+>
+> The symptom of skipping it is indistinguishable from the bug the ACL change fixes: publishes keep returning 403 and the topic stays empty, while git, ArgoCD, and the ConfigMap all look correct.
 
 ## Device naming
 
@@ -125,4 +139,4 @@ The grant is a **wildcard rather than a single topic** because alerts route by f
 
 ## Secrets
 
-`operator-oauth` (Tailscale) lives in a Kubernetes Secret per environment for now; migrate to OpenBAO when it ships, consistent with the Gitea-credentials trajectory. ntfy itself needs no secret today — `heimdall-alerts` is an anonymous, tailnet-gated topic (see [Alert formatting & auth](#alert-formatting--auth)); a future authenticated topic would add a token here.
+`operator-oauth` (Tailscale) lives in a Kubernetes Secret per environment for now; migrate to OpenBAO when it ships, consistent with the Gitea-credentials trajectory. ntfy itself needs no secret today — the `heimdall-*` topics are anonymous and tailnet-gated (see [Alert formatting & auth](#alert-formatting--auth)); a future authenticated topic would add a token here.
