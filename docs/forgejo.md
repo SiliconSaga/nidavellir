@@ -82,7 +82,9 @@ The askpass helper answers only for the Forgejo host: GitHub prompts for credent
 - On demand: `kubectl create job -n forgejo --from=cronjob/forgejo-puller puller-manual-$(date +%s)`.
 - Suspend: `kubectl patch cronjob -n forgejo forgejo-puller -p '{"spec":{"suspend":true}}'` — the switch Phase 3's hydration flow flips. Visible in `kubectl get cronjob`.
 
-**Forgejo 15 has no force-push allowlist**: a protected branch rejects non-fast-forward pushes from everyone (`CreateBranchProtectionOption` carries `enable_push`, `enable_push_whitelist`, `push_whitelist_usernames` and nothing for force pushes). That is why repositories are created empty rather than `auto_init` (the first push creates `main`), and why the puller's ordinary runs are fast-forwards. A genuine divergence — Phase 3's hydration pushing an orphan snapshot to Forgejo `main` — will be rejected by protection and show up as a failed puller run; Phase 3's resume flow has to handle it (drop and recreate the rule around the pull, or push a fast-forwardable state).
+**Forgejo 15 has no force-push allowlist**: a protected branch rejects non-fast-forward pushes from everyone (`CreateBranchProtectionOption` carries `enable_push`, `enable_push_whitelist`, `push_whitelist_usernames` and nothing for force pushes). That is why repositories are created empty rather than `auto_init` (the first push creates `main`), and why the puller's ordinary runs are fast-forwards. A genuine divergence — Phase 3's hydration pushing an orphan snapshot to Forgejo `main` — will be rejected by protection and show up as a failed puller run; Phase 3's resume flow has to handle it (drop and recreate the rule around the pull, or push a fast-forwardable state). Until then, recover a divergence by hand: delete the `main` rule in the UI, trigger one puller run, then re-run the configure Job (delete it) to recreate the rule.
+
+Protection rules name their push users, so the configure Job creates users before it writes rules; a rule naming a user that does not exist yet returns 422.
 
 ## Vendor mirrors
 
@@ -104,4 +106,8 @@ Never on GKE.
 - **Release never Ready**: `kubectl describe release` and the `forgejo` pod's log; the usual cause is the database (`forgejo-dataservice` Secret, pgBouncer reachability, `SSL_MODE`).
 - **Configure Job exit 3**: `PullerTokenInvalid`, above.
 - **Application Degraded, XR not Ready**: one composed resource is not Ready; `kubectl get xforgejo -o yaml` lists which.
+- **Application Healthy, nothing changes**: an XR at `Synced=False` (the maturity refusal, a render error) does not make its Argo Application Degraded. `kubectl describe xforgejo` shows it.
+- **A hand-edited composed ConfigMap stays edited**: provider-kubernetes did not revert one within minutes. Rehydrate rather than wait.
+- **Credentials Job 403 on a write**: the `forgejo-init` policy is create-only, so a write to an existing path is refused. The Job re-reads metadata to tell a lost race (path now present, fine) from a missing policy (still absent).
+- **Testing render seams offline**: `bash tests/render/check-forgejo.sh` drives `crossplane render --observed-resources` through the fail-closed and ordering cases, and runs the askpass test.
 - **`argocd_app_info` missing**: unrelated to Forgejo — nordri's `argocd` Application turns on the controller metrics Heimdall scrapes.
