@@ -21,13 +21,25 @@ umask 077
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 
-health=$(curl -sS -o /dev/null -w '%{http_code}' "$OPENBAO_ADDR/v1/sys/health" || true)
-case "$health" in
-  200|429|472|473) ;;
-  503) echo "OpenBao is SEALED ($OPENBAO_ADDR/v1/sys/health -> 503); refusing to continue." >&2; exit 2 ;;
-  501) echo "OpenBao is not initialized (501); refusing to continue." >&2; exit 2 ;;
-  *) echo "OpenBao unreachable or unhealthy (sys/health -> ${health:-no response})." >&2; exit 2 ;;
-esac
+# A cluster bootstrapped straight into maturity durable has this Job up before
+# bootstrap's Layer 5b has initialized OpenBao (Nano76, 2026-11-28: four
+# attempts failed on 501 within three minutes, the Job spent). So an OpenBao
+# that is not yet there is waited for, up to OPENBAO_WAIT seconds (default 20
+# minutes, polled every 10s), and only then refused, loudly.
+: "${OPENBAO_WAIT:=1200}"
+waited=0
+while :; do
+  health=$(curl -sS -o /dev/null -w '%{http_code}' "$OPENBAO_ADDR/v1/sys/health" || true)
+  case "$health" in
+    200|429|472|473) break ;;
+    503) why="OpenBao is SEALED ($OPENBAO_ADDR/v1/sys/health -> 503)" ;;
+    501) why="OpenBao is not initialized (501)" ;;
+    *) why="OpenBao unreachable or unhealthy (sys/health -> ${health:-no response})" ;;
+  esac
+  if [ "$waited" -ge "$OPENBAO_WAIT" ]; then echo "$why after ${waited}s; refusing to continue." >&2; exit 2; fi
+  [ "$waited" -eq 0 ] && echo "$why; waiting up to ${OPENBAO_WAIT}s"
+  sleep 10; waited=$((waited+10))
+done
 
 jq -n --rawfile jwt "$SA_TOKEN_FILE" --arg role "$OPENBAO_ROLE" \
   '{role: $role, jwt: ($jwt | rtrimstr("\n"))}' > "$work/login.json"
