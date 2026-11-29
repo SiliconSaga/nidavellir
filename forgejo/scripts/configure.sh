@@ -70,13 +70,17 @@ for o in "$ORG" "$VENDOR_ORG"; do
 done
 
 # ── 2. maintained repositories, created empty ──────────────────────────────
+# The description says who writes main: the puller on lab and prod; on role
+# test no puller runs, and update-embedded-git.sh --target forgejo pushes.
 while read -r name upstream; do
   [ -z "$name" ] && continue
   code=$(api GET "/repos/$ORG/$name")
   case "$code" in
     200) echo "repo $ORG/$name: present" ;;
     404)
-      jq -n --arg n "$name" --arg d "main is written by the puller from https://github.com/$upstream" \
+      if [ "$ROLE" = test ]; then desc="test cluster: main is pushed by hand from the working tree of https://github.com/$upstream (no puller on role test)"
+      else desc="main is written by the puller from https://github.com/$upstream"; fi
+      jq -n --arg n "$name" --arg d "$desc" \
         '{name: $n, description: $d, private: false, auto_init: false, default_branch: "main"}' > "$work/body.json"
       code=$(api POST "/orgs/$ORG/repos" --data @"$work/body.json")
       if [ "$code" = 201 ]; then echo "repo $ORG/$name: created (empty)"; else echo "creating $ORG/$name: HTTP $code $(body)" >&2; fails=$((fails+1)); fi ;;
