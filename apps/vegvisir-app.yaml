@@ -11,7 +11,12 @@
 #
 # On gke the templatePatch below adds kustomize patches that set the GCP project in
 # the ClusterIssuer and in cert-manager's Workload Identity SA annotation from the
-# identity's gcp-project annotation; no project is committed to Git.
+# identity's gcp-project annotation; no project is committed to Git. When the
+# identity sets tls-domains (comma-separated apexes), it also sets the wildcard
+# Certificate's names: the domain annotation's apex plus `*.<d>` for each entry.
+# A domain other than the cluster's own needs only a CNAME from its
+# _acme-challenge into the Cloud DNS zone (see letsencrypt-dns01.yaml). Without
+# tls-domains, wildcard-cert.yaml's own names stand.
 #
 # cert-manager itself is installed by the `cert-manager-app.yaml` Application that
 # this overlay pulls in via base/ — a nested ArgoCD app synced ahead of the Gateway.
@@ -85,4 +90,18 @@ spec:
                   value:
                     - name: serviceAccount.annotations.iam\.gke\.io/gcp-service-account
                       value: cert-manager-dns01@{{ index .metadata.annotations "nordri.siliconsaga.org/gcp-project" }}.iam.gserviceaccount.com
+    {{- $tls := index .metadata.annotations "nordri.siliconsaga.org/tls-domains" }}
+    {{- if $tls }}
+    {{- $domain := index .metadata.annotations "nordri.siliconsaga.org/domain" }}
+    {{- if not $domain }}{{ fail "identity: tls-domains is set but the domain annotation is missing on the in-cluster Secret" }}{{ end }}
+            - target: {group: cert-manager.io, version: v1, kind: Certificate, name: wildcard-cmdbee}
+              patch: |-
+                - op: replace
+                  path: /spec/dnsNames
+                  value:
+                    - {{ $domain | quote }}
+                    {{- range $d := splitList "," $tls }}
+                    - {{ printf "*.%s" $d | quote }}
+                    {{- end }}
+    {{- end }}
     {{- end }}
