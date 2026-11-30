@@ -13,7 +13,8 @@
 # the ClusterIssuer and in cert-manager's Workload Identity SA annotation from the
 # identity's gcp-project annotation; no project is committed to Git. When the
 # identity sets tls-domains (comma-separated apexes), it also sets the wildcard
-# Certificate's names: the domain annotation's apex plus `*.<d>` for each entry.
+# Certificate's names: the domain annotation's apex and wildcard, which are always
+# kept whether or not tls-domains lists the domain, plus `*.<d>` for each other entry.
 # A domain other than the cluster's own needs only a CNAME from its
 # _acme-challenge into the Cloud DNS zone (see letsencrypt-dns01.yaml). Without
 # tls-domains, wildcard-cert.yaml's own names stand.
@@ -100,8 +101,11 @@ spec:
                   path: /spec/dnsNames
                   value:
                     - {{ $domain | quote }}
+                    - {{ printf "*.%s" $domain | quote }}
                     {{- range $d := splitList "," $tls }}
+                    {{- if ne $d $domain }}
                     - {{ printf "*.%s" $d | quote }}
+                    {{- end }}
                     {{- end }}
     {{- end }}
     {{- end }}
