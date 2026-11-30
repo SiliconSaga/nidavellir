@@ -28,8 +28,7 @@ spec:
     repoURL: 'http://git.gitops.svc.cluster.local:3000/siliconsaga-vendor/keycloak-k8s-resources.git'
     targetRevision: "26.6.3"
     path: kubernetes
-    directory:
-      recurse: false
+    # No directory block: ArgoCD nils a zero-value {recurse: false} on the live Application, so declaring it kept nidavellir OutOfSync; non-recursive is the default.
   destination:
     server: https://kubernetes.default.svc
     namespace: keycloak
