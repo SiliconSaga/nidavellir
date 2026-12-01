@@ -15,6 +15,12 @@
 # an ACME DNS-01 challenge and takes ~2-5 minutes; cert-manager then
 # auto-renews well before the 90-day expiry.
 #
+# The dnsNames below are only the fallback. When the cluster identity sets
+# tls-domains, the vegvisir ApplicationSet replaces them with the identity's
+# domain apex plus one wildcard per listed domain (apps/vegvisir-app.yaml). That
+# keeps tenant domains such as terasology.org out of this repo, and still gives
+# the Gateway exactly one certificate.
+#
 # Sync-wave 16: after the letsencrypt-dns01 ClusterIssuer (wave 15).
 apiVersion: cert-manager.io/v1
 kind: Certificate

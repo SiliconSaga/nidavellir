@@ -41,6 +41,11 @@ spec:
       name: letsencrypt-dns01-account-key
     solvers:
     - dns01:
+        # Follow a CNAME at _acme-challenge.<domain> and write the TXT record where
+        # it points. That lets a domain whose DNS lives elsewhere (terasology.org at
+        # Namecheap) delegate only its challenge into the Cloud DNS zone, with one
+        # CNAME and no zone move. A no-op for names without such a CNAME.
+        cnameStrategy: Follow
         cloudDNS:
           # Placeholder: the vegvisir ApplicationSet's kustomize patch replaces this
           # with the identity's gcp-project; nothing project-specific is committed.
