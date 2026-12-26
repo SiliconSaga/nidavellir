@@ -51,9 +51,17 @@ You'll be bounced straight to the Keycloak `demo` realm's login page. Sign in as
 
 Log out by clearing the `_oauth2_proxy` cookie (or browse `/oauth2/sign_out`).
 
-## Changing the cluster's domain
+## Changing the domain on GKE
 
-The proxy and route follow the identity's `domain`, but the `sso-demo` client keeps its old redirect address: Keycloak imports a realm once and never overwrites one that exists. If the demo is installed when the domain changes, login fails with an invalid redirect URI until the realm is imported again. Delete the `demo` realm in Keycloak's admin console, then delete the import, which Crossplane recreates:
+The proxy and route follow the identity's `domain`, but the `sso-demo` client keeps its old redirect address: Keycloak imports a realm once and never overwrites one that exists. If the demo is installed when the domain changes, login fails with an invalid redirect URI until the realm is imported again. Homelab is not affected, because its browser address is always `sso-demo.localhost`.
+
+First wait until the import itself shows the new address:
+
+```bash
+kubectl get keycloakrealmimport demo-realm -n keycloak -o jsonpath='{.spec.realm.clients[*].redirectUris}'
+```
+
+Then delete the `demo` realm in Keycloak's admin console, and after it the import, which Crossplane recreates:
 
 ```bash
 kubectl delete keycloakrealmimport demo-realm -n keycloak
