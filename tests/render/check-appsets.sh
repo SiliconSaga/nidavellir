@@ -21,7 +21,10 @@ check yes "$tmp" 'fail "identity: environment label missing'
 check yes "$tmp" 'fail "identity: tailnet-node annotation missing'
 check yes "$tmp" 'fail "identity: gcp-project annotation missing'
 check yes "$tmp" 'fail "identity: environment label missing on the in-cluster Secret"'
-for f in apps/vegvisir-app.yaml apps/tailscale-operator-app.yaml; do
+check yes "$tmp" 'fail "identity: domain annotation missing on the in-cluster Secret"'
+kubectl kustomize keycloak > /dev/null || { echo "FAIL: keycloak/ does not build" >&2; fail=1; }
+if grep -rq 'cmdbee' keycloak apps/keycloak-app.yaml; then echo "FAIL: keycloak still names cmdbee" >&2; fail=1; fi
+for f in apps/vegvisir-app.yaml apps/tailscale-operator-app.yaml apps/keycloak-app.yaml; do
     grep -q 'resources-finalizer' "$f" && { echo "FAIL: $f still carries the finalizer" >&2; fail=1; }
 done
 grep -q 'teralivekubernetes' vegvisir/manifests/base/cert-manager-app.yaml && { echo "FAIL: project still in base" >&2; fail=1; }

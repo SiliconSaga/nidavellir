@@ -1,4 +1,5 @@
-# ArgoCD Application for the Keycloak instance.
+# ApplicationSet for the Keycloak instance: one Application, whose host and
+# issuer come from the cluster's identity.
 #
 # Syncs keycloak/ — the Mimir Postgres claim, the Keycloak CR, and the
 # HTTPRoute. This is the GENERIC platform Keycloak only; realm/app-specific
@@ -12,38 +13,75 @@
 # pod crash-loops until its DB is reachable — that's provisioning, not
 # failure.
 apiVersion: argoproj.io/v1alpha1
-kind: Application
+kind: ApplicationSet
 metadata:
   name: keycloak
   namespace: argo
   annotations:
     argocd.argoproj.io/sync-wave: "12"
-  finalizers:
-    - resources-finalizer.argocd.argoproj.io
 spec:
-  project: default
-  source:
-    repoURL: 'http://git.gitops.svc.cluster.local:3000/siliconsaga/nidavellir.git'
-    targetRevision: HEAD
-    path: keycloak
-    # No directory block: ArgoCD nils a zero-value {recurse: false} on the live Application, so declaring it kept nidavellir OutOfSync; non-recursive is the default and keycloak/ is flat.
-  destination:
-    server: https://kubernetes.default.svc
-    namespace: keycloak
+  goTemplate: true
+  goTemplateOptions: ["missingkey=error"]
   syncPolicy:
-    # RESUMED 2026-09-15, with the operator app. Suspended 2026-09-06 while
-    # Keycloak had no consumer; the leidangr realm import now needs it, and
-    # the suspension itself proved costly: a 2026-09-12 hydration from a
-    # checkout that predated it re-enabled automation from stale content and
-    # re-provisioned the legacy Percona cluster this app had already moved
-    # off. A parked app is only parked until the next rehydrate.
-    #
-    # prune is load-bearing here: it is what removes the legacy
-    # PostgreSQLInstance claim when a cluster still carries one.
-    automated:
-      prune: true
-      selfHeal: true
-    syncOptions:
-      - CreateNamespace=true
-      - SkipDryRunOnMissingResource=true
-      - ServerSideApply=true
+    preserveResourcesOnDeletion: true
+    applicationsSync: create-update
+  generators:
+    - clusters:
+        selector:
+          matchExpressions:
+            - {key: nordri.siliconsaga.org/cluster, operator: Exists}
+  template:
+    metadata:
+      name: keycloak
+      namespace: argo
+      annotations:
+        argocd.argoproj.io/sync-wave: "12"
+    spec:
+      project: default
+      source:
+        repoURL: 'http://git.gitops.svc.cluster.local:3000/siliconsaga/nidavellir.git'
+        targetRevision: HEAD
+        path: keycloak
+      destination:
+        server: https://kubernetes.default.svc
+        namespace: keycloak
+      syncPolicy:
+        # Automated on purpose: a parked app is only parked until the next
+        # rehydrate. Suspended 2026-09-06, resumed 2026-09-15 for the leidangr
+        # realm import. prune removes the legacy PostgreSQLInstance claim where a
+        # cluster still carries one.
+        automated:
+          prune: true
+          selfHeal: true
+        syncOptions:
+          - CreateNamespace=true
+          - SkipDryRunOnMissingResource=true
+          - ServerSideApply=true
+  # The host comes from the identity's domain. On gke the issuer is pinned to it,
+  # because every OIDC client stores the issuer; backchannelDynamic still lets
+  # in-cluster clients use the Service.
+  templatePatch: |
+    {{- $env := index .metadata.labels "nordri.siliconsaga.org/environment" }}
+    {{- if not $env }}{{ fail "identity: environment label missing on the in-cluster Secret" }}{{ end }}
+    {{- $domain := index .metadata.annotations "nordri.siliconsaga.org/domain" }}
+    {{- if not $domain }}{{ fail "identity: domain annotation missing on the in-cluster Secret" }}{{ end }}
+    spec:
+      source:
+        kustomize:
+          patches:
+            - target: {group: gateway.networking.k8s.io, version: v1, kind: HTTPRoute, name: keycloak}
+              patch: |-
+                - op: replace
+                  path: /spec/hostnames
+                  value:
+                    - {{ printf "keycloak.%s" $domain | quote }}
+    {{- if eq $env "gke" }}
+            - target: {group: k8s.keycloak.org, version: v2beta1, kind: Keycloak, name: keycloak}
+              patch: |-
+                - op: replace
+                  path: /spec/hostname
+                  value:
+                    hostname: {{ printf "https://keycloak.%s" $domain | quote }}
+                    strict: true
+                    backchannelDynamic: true
+    {{- end }}
