@@ -51,6 +51,14 @@ You'll be bounced straight to the Keycloak `demo` realm's login page. Sign in as
 
 Log out by clearing the `_oauth2_proxy` cookie (or browse `/oauth2/sign_out`).
 
+## Changing the cluster's domain
+
+The proxy and route follow the identity's `domain`, but the `sso-demo` client keeps its old redirect address: Keycloak imports a realm once and never overwrites one that exists. If the demo is installed when the domain changes, login fails with an invalid redirect URI until the realm is imported again. Delete the `demo` realm in Keycloak's admin console, then delete the import, which Crossplane recreates:
+
+```bash
+kubectl delete keycloakrealmimport demo-realm -n keycloak
+```
+
 ## How the homelab browser flow works (split-horizon)
 
 On homelab the browser and the cluster see Keycloak through different addresses, so oauth2-proxy runs the classic lab config: the browser-facing login URL points at `keycloak.localhost`, while token redemption and JWKS fetch go through `keycloak-service.keycloak.svc` in-cluster, with issuer verification relaxed and plain-HTTP cookies. Those compromises exist ONLY in the composition's homelab branch — GKE uses clean discovery against the external issuer with secure cookies. See `composition.yaml`'s step comments.

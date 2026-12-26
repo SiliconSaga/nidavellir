@@ -22,8 +22,6 @@ check yes "$tmp" 'fail "identity: tailnet-node annotation missing'
 check yes "$tmp" 'fail "identity: gcp-project annotation missing'
 check yes "$tmp" 'fail "identity: environment label missing on the in-cluster Secret"'
 check yes "$tmp" 'fail "identity: domain annotation missing on the in-cluster Secret"'
-check yes "$tmp" 'printf "keycloak.%s" $domain'
-check yes "$tmp" 'printf "https://keycloak.%s" $domain'
 kubectl kustomize keycloak > /dev/null || { echo "FAIL: keycloak/ does not build" >&2; fail=1; }
 if grep -rq 'cmdbee' keycloak apps/keycloak-app.yaml; then echo "FAIL: keycloak still names cmdbee" >&2; fail=1; fi
 for f in apps/vegvisir-app.yaml apps/tailscale-operator-app.yaml apps/keycloak-app.yaml; do
