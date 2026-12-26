@@ -61,6 +61,8 @@ First wait until the import itself shows the new address:
 kubectl get keycloakrealmimport demo-realm -n keycloak -o jsonpath='{.spec.realm.clients[*].redirectUris}'
 ```
 
+**Deleting the realm deletes every user and client in it.** The import restores only what its manifest lists, so save anything added by hand first.
+
 Then delete the `demo` realm in Keycloak's admin console, and after it the import, which Crossplane recreates:
 
 ```bash
