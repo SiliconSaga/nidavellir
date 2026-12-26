@@ -1,9 +1,7 @@
-# Ingress for Keycloak over the shared platform gateway. TLS comes from
-# the *.cmdbee.org wildcard cert on the websecure listener (vegvisir) —
-# live on GKE; on homelab the wildcard is currently unissued (DNS01
-# solver needs Workload Identity), so external TLS access is GKE-only
-# until that drift is fixed. In-cluster consumers and the kuttl smoke
-# use the service directly.
+# Ingress for Keycloak over the shared platform gateway. TLS comes from the
+# websecure listener (vegvisir): the platform's wildcard certificate on gke, the
+# self-signed default on homelab. In-cluster consumers and the kuttl smoke use
+# the service directly.
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
@@ -21,7 +19,8 @@ spec:
       kind: Gateway
       sectionName: websecure
   hostnames:
-    - "keycloak.cmdbee.org"
+    # Replaced per cluster by apps/keycloak-app.yaml with keycloak.<domain>.
+    - "keycloak.invalid"
   rules:
     - matches:
         - path:

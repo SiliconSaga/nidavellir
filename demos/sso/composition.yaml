@@ -34,8 +34,8 @@ spec:
   #
   # Env branches (the reason this is a composition at all):
   #   gke     — clean OIDC discovery against the external issuer
-  #             (https://keycloak.cmdbee.org), secure cookies,
-  #             route on websecure at sso-demo.cmdbee.org.
+  #             (https://keycloak.<domain>), secure cookies,
+  #             route on websecure at sso-demo.<domain>.
   #   homelab — split-horizon lab config: browser-facing login
   #             URL on keycloak.localhost (web listener — the
   #             gitea.localhost pattern), backchannel token/JWKS
@@ -70,6 +70,10 @@ spec:
                  verification, plain-HTTP routes) on a real cluster. */ -}}
           {{- if and (ne $env "gke") (ne $env "homelab") -}}
           {{- fail (printf "SSODemo: environment must be 'gke' or 'homelab', got %q (set cluster-identity.environment or spec.parameters.environment)" $env) -}}
+          {{- end -}}
+          {{- $domain := $identity.domain -}}
+          {{- if not $domain -}}
+          {{- fail "SSODemo: cluster-identity has no domain" -}}
           {{- end -}}
           {{- $name := .observed.composite.resource.metadata.name -}}
           ---
@@ -194,7 +198,7 @@ spec:
                         standardFlowEnabled: true
                         directAccessGrantsEnabled: true
                         redirectUris:
-                          - "https://sso-demo.cmdbee.org/oauth2/callback"
+                          - "https://sso-demo.{{ $domain }}/oauth2/callback"
                           - "http://sso-demo.localhost/oauth2/callback"
                     users:
                       - username: demo
@@ -310,8 +314,8 @@ spec:
                         - --reverse-proxy=true
                         - --skip-provider-button=true
                         {{- if eq $env "gke" }}
-                        - --oidc-issuer-url=https://keycloak.cmdbee.org/realms/demo
-                        - --redirect-url=https://sso-demo.cmdbee.org/oauth2/callback
+                        - --oidc-issuer-url=https://keycloak.{{ $domain }}/realms/demo
+                        - --redirect-url=https://sso-demo.{{ $domain }}/oauth2/callback
                         - --cookie-secure=true
                         {{- else }}
                         - --oidc-issuer-url=http://keycloak.localhost/realms/demo
@@ -394,7 +398,7 @@ spec:
                       {{- end }}
                   hostnames:
                     {{- if eq $env "gke" }}
-                    - "sso-demo.cmdbee.org"
+                    - "sso-demo.{{ $domain }}"
                     {{- else }}
                     - "sso-demo.localhost"
                     {{- end }}

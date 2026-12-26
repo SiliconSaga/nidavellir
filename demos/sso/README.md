@@ -45,7 +45,7 @@ kubectl exec -n openbao openbao-0 -- env BAO_TOKEN="$ROOT_TOKEN" bao kv get -fie
 | Environment | URL | Notes |
 |---|---|---|
 | homelab | `http://sso-demo.localhost` | Works in any modern browser on the cluster host — `*.localhost` auto-resolves to 127.0.0.1 and rides the gateway's HTTP listener (the `gitea.localhost` pattern). Keycloak itself is at `http://keycloak.localhost`. |
-| GKE | `https://sso-demo.cmdbee.org` | Real TLS via the platform wildcard. Keycloak at `https://keycloak.cmdbee.org`. |
+| GKE | `https://sso-demo.<domain>` | Real TLS via the platform wildcard. Keycloak at `https://keycloak.<domain>`. |
 
 You'll be bounced straight to the Keycloak `demo` realm's login page. Sign in as **`demo`** with the password you just read. whoami then shows your request — look for the `X-Forwarded-User: demo` and `X-Forwarded-Email: demo@example.com` headers oauth2-proxy injected: that's Keycloak's word for who you are, delivered through the whole substrate.
 

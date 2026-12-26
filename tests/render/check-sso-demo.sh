@@ -53,6 +53,8 @@ check gke "$tmp_gke" no  "insecure-oidc-skip-issuer-verification"
 check gke "$tmp_gke" no  "skip-oidc-discovery"
 check gke "$tmp_gke" no  "keycloak.localhost"
 
+if grep -q 'cmdbee' demos/sso/composition.yaml; then echo "FAIL: the demo hardcodes a domain" >&2; fail=1; fi
+
 # both placeholders must survive go-templating as literals in BOTH renders
 check homelab "$tmp_home" yes '${SSO_DEMO_CLIENT_SECRET}'
 check homelab "$tmp_home" yes '${SSO_DEMO_USER_PASSWORD}'

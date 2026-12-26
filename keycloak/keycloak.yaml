@@ -20,9 +20,9 @@ spec:
     passwordSecret:
       name: keycloak-db-dataservice
       key: password
-  # Dynamic issuer — follows the request host, so one instance serves
-  # keycloak.cmdbee.org on GKE and keycloak.localhost on homelab. Pinning it
-  # per-env is a hardening item alongside TLS.
+  # Dynamic issuer, following the request host. This is the homelab setting,
+  # where CoreDNS serves keycloak.localhost; on gke apps/keycloak-app.yaml pins
+  # it to https://keycloak.<domain>.
   hostname:
     strict: false
   # TLS terminates at the shared traefik-gateway, so serve plain HTTP
