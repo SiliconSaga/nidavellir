@@ -11,13 +11,12 @@
 #
 # On gke the templatePatch below adds kustomize patches that set the GCP project in
 # the ClusterIssuer and in cert-manager's Workload Identity SA annotation from the
-# identity's gcp-project annotation; no project is committed to Git. When the
-# identity sets tls-domains (comma-separated apexes), it also sets the wildcard
-# Certificate's names: the domain annotation's apex and wildcard, which are always
-# kept whether or not tls-domains lists the domain, plus `*.<d>` for each other entry.
-# A domain other than the cluster's own needs only a CNAME from its
-# _acme-challenge into the Cloud DNS zone (see letsencrypt-dns01.yaml). Without
-# tls-domains, wildcard-cert.yaml's own names stand.
+# identity's gcp-project annotation; no project is committed to Git. It also sets
+# the wildcard Certificate's names: always the domain annotation's apex and
+# wildcard, because the platform's own hosts (keycloak.<domain> and so on) are
+# routed there, plus `*.<d>` for each other entry in tls-domains (comma-separated
+# apexes) when the identity has any. A domain other than the Cloud DNS zone's own
+# needs a CNAME from its _acme-challenge into that zone (see letsencrypt-dns01.yaml).
 #
 # cert-manager itself is installed by the `cert-manager-app.yaml` Application that
 # this overlay pulls in via base/ — a nested ArgoCD app synced ahead of the Gateway.
@@ -92,9 +91,8 @@ spec:
                     - name: serviceAccount.annotations.iam\.gke\.io/gcp-service-account
                       value: cert-manager-dns01@{{ index .metadata.annotations "nordri.siliconsaga.org/gcp-project" }}.iam.gserviceaccount.com
     {{- $tls := index .metadata.annotations "nordri.siliconsaga.org/tls-domains" }}
-    {{- if $tls }}
     {{- $domain := index .metadata.annotations "nordri.siliconsaga.org/domain" }}
-    {{- if not $domain }}{{ fail "identity: tls-domains is set but the domain annotation is missing on the in-cluster Secret" }}{{ end }}
+    {{- if not $domain }}{{ fail "identity: domain annotation missing on the in-cluster Secret" }}{{ end }}
             - target: {group: cert-manager.io, version: v1, kind: Certificate, name: wildcard-cmdbee}
               patch: |-
                 - op: replace
@@ -103,9 +101,8 @@ spec:
                     - {{ $domain | quote }}
                     - {{ printf "*.%s" $domain | quote }}
                     {{- range $d := splitList "," $tls }}
-                    {{- if ne $d $domain }}
+                    {{- if and $d (ne $d $domain) }}
                     - {{ printf "*.%s" $d | quote }}
                     {{- end }}
                     {{- end }}
-    {{- end }}
     {{- end }}
